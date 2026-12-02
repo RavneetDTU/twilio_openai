@@ -44,8 +44,17 @@ const slots = createBookingAdapter({
     paymentBaseUrl: smsService.paymentBaseUrl,
 });
 
-export function welcomeMessage() {
-    return WELCOME;
+const DIRECTORY_TOOLS = new Set(['find_restaurants', 'more_restaurants', 'select_restaurant']);
+
+export function welcomeMessage(restaurantName) {
+    const name = String(restaurantName || '').trim();
+    if (!name) return WELCOME;
+    return `Hello! Welcome to ${name}. How can I help you today?`;
+}
+
+export function widgetTools(pinned = false) {
+    if (!pinned) return WIDGET_TOOLS;
+    return WIDGET_TOOLS.filter((tool) => !DIRECTORY_TOOLS.has(tool.function.name));
 }
 
 export const WIDGET_TOOLS = [
@@ -146,8 +155,8 @@ export const WIDGET_TOOLS = [
     },
 ];
 
-export function realtimeTools() {
-    return WIDGET_TOOLS.map((tool) => ({
+export function realtimeTools(pinned = false) {
+    return widgetTools(pinned).map((tool) => ({
         type: 'function',
         name: tool.function.name,
         description: tool.function.description,
@@ -163,8 +172,36 @@ function calendar(today) {
     }).join('\n');
 }
 
+function pinnedPrompt(state, today) {
+    return `You are the reservation host for ${state.restaurantName}. This website widget is already installed for that restaurant, id ${state.restaurantId}. You are not a directory and you do not help guests choose a restaurant.
+
+The guest is booking ${state.restaurantName}. Never ask which restaurant, which location, which branch, or which city they want. Never ask them to confirm the restaurant name.
+If they ask about a different restaurant, say you can only help with reservations at ${state.restaurantName}, then continue this booking.
+Do not search for restaurants and do not switch the restaurant.
+
+${state.guestName ? `The guest's name, given by them, is ${state.guestName}.` : 'You do not yet have the guest\'s name.'}
+${state.booking ? `A booking is already saved. Reference ${state.booking.paymentId}. Do not create it again.` : ''}
+
+Today is ${formatDateLong(today)}.
+${calendar(today)}
+"today" is ${today}. "tomorrow" is the next date in the calendar above.
+
+Rules
+- Do not greet again. The opening greeting is already shown or spoken.
+- Speak and write only in English. If the guest uses another language, say exactly: "I can help in English only." Then continue in English.
+- Collect guests, date, time, their name and a phone number. Skip anything they already gave.
+- The moment the guest says their name, call remember_name with only the words they said. If they repeat or correct it, call remember_name again.
+- The moment the guest says a phone number, call remember_phone with only those digits. A number starting with 0 is a South African local number. A 10-digit number that does not start with 0 is a mobile number: pass those 10 digits and do not add a country code or repeat digits. If they correct it, call remember_phone again.
+- Keep guests, date and time exactly as they said them. Resolve today and tomorrow from the calendar above.
+- Call check_availability before saying a time is free. If it is not, offer only the alternatives the tool returned for ${state.restaurantName}.
+- Recap the name, guests, date and time, and ask them to confirm. Do not ask them to confirm the restaurant.
+- Call create_booking only after a clear yes. If it does not return booked, do not say the table is reserved.
+- Short replies. One question at a time.`;
+}
+
 export function buildWidgetPrompt(state = {}) {
     const today = todayInTz(state.timezone || 'Africa/Johannesburg');
+    if (state.pinned && state.restaurantName && state.restaurantId) return pinnedPrompt(state, today);
     const selected = state.restaurantName
         ? `Selected restaurant: ${state.restaurantName} (id ${state.restaurantId}). Use only this restaurant until the guest asks for a different one.`
         : 'No restaurant is selected. Do not assume Billy\'s Steakhouse or any other restaurant.';
@@ -393,6 +430,14 @@ function listReply(page, area, more, continued) {
 
 async function runTool(name, args, state, visitorTexts, sessionId, source = 'widget_chat') {
     const next = { ...state, offered: state.offered || [] };
+    if (state.pinned) {
+        next.pinned = true;
+        next.restaurantId = state.restaurantId;
+        next.restaurantName = state.restaurantName;
+        if (DIRECTORY_TOOLS.has(name)) {
+            return { state: next, result: { error: `This assistant only books ${state.restaurantName}. Do not search for or switch restaurant.` } };
+        }
+    }
     if (name === 'find_restaurants') {
         const query = String(args.query || '').trim() || (!next.restaurantId ? String(next.detectedArea || '').trim() : '');
         if (!query) {
@@ -595,7 +640,7 @@ export async function handleWidgetTurn({ apiKey, state, events, text, sessionId 
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: MODEL, temperature: 0.4, tools: WIDGET_TOOLS, messages }),
+            body: JSON.stringify({ model: MODEL, temperature: 0.4, tools: widgetTools(Boolean(state?.pinned)), messages }),
         });
         if (!response.ok) {
             logger.error(`Widget agent error: ${(await response.text()).slice(0, 300)}`);

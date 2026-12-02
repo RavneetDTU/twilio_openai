@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyEmail, composeReply, extractBookingDetails, isConfirmation, mergeDraft, missingFields } from '../../src/services/emailBooking/parse.js';
+import { classifyEmail, composeReply, extractBookingDetails, isConfirmation, mergeDraft, missingFields, replaceReferenceWithBookingId } from '../../src/services/emailBooking/parse.js';
 
 const TODAY = '2026-11-23';
 
@@ -107,6 +107,9 @@ test('confirmation letter shows the booking id', () => {
     assert.match(letter, /Booking ID: BK-0A02F85E/);
     assert.doesNotMatch(letter, /Reference/);
     assert.doesNotMatch(letter, /49e480eb/);
+    const shown = replaceReferenceWithBookingId(`Guests: 5\n\nReference: 49e480eb-5941-4536-8c69-41a47725cce1\n\nWe look forward to welcoming you.`, 'BK-0A02F85E');
+    assert.match(shown, /Booking ID: BK-0A02F85E/);
+    assert.doesNotMatch(shown, /Reference/);
 });
 
 test('reads 28th Nov and 7PM from a short follow-up', () => {
