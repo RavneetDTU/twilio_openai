@@ -8,7 +8,7 @@ const openai = new OpenAI({
 });
 
 /**
- * Extracts structured booking data from the call transcript using GPT-4.
+ * Extracts structured booking data from the call transcript.
  * 
  * @param {string} transcriptText - The raw text of the conversation.
  * @returns {Promise<Object|null>} - The structured booking object or null on failure.
@@ -26,7 +26,8 @@ export const extractBookingData = async (transcriptText) => {
 
     try {
         const completion = await openai.chat.completions.create({
-            model: "gpt-4",
+            model: "gpt-6-sol",
+            reasoning_effort: "none",
             messages: [
                 {
                     role: "system",
@@ -92,7 +93,8 @@ export const extractCallIntent = async (transcriptText) => {
 
     try {
         const completion = await openai.chat.completions.create({
-            model: 'gpt-4',
+            model: 'gpt-6-sol',
+            reasoning_effort: 'none',
             messages: [
                 {
                     role: 'system',
@@ -150,7 +152,8 @@ export const extractManagerMessageData = async (transcriptText) => {
 
     try {
         const completion = await openai.chat.completions.create({
-            model: 'gpt-4',
+            model: 'gpt-6-sol',
+            reasoning_effort: 'none',
             messages: [
                 {
                     role: 'system',
