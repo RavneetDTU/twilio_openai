@@ -4,7 +4,7 @@ import { getAvailableCapacityForDate } from '../capacityService.js';
 import manualBookingService from '../manualBookingService.js';
 import { decodeBody, gmailGet, gmailSend, encodeRawMessage, header, refreshAccessToken } from './gmail.js';
 import { todayInTz } from '../whatsapp/whatsappDateTime.js';
-import { classifyEmail, composeReply, extractBookingDetails, freshEmailText, guestNameFrom, isConfirmation, mergeDraft, missingFields } from './parse.js';
+import { classifyEmail, composeReply, extractBookingDetails, freshEmailText, guestNameFrom, isConfirmation, mergeDraft, missingFields, replaceReferenceWithBookingId } from './parse.js';
 import { accounts, claimMessage, getAccount, messages, publicAccount, threads, tokensOf } from './accounts.js';
 
 const googleConfig = () => ({
@@ -147,6 +147,7 @@ async function handleMessage(account, token, messageId) {
         reply = booked.reply;
         status = booked.status;
         draft.paymentId = booked.paymentId || null;
+        draft.bookingId = booked.bookingId || null;
     } else if (draft.date && draft.date < today) {
         reply = composeReply({ ...letter, missing: [] });
         status = 'pending';
@@ -210,13 +211,14 @@ async function bookDraft(account, draft, threadId, letter) {
             date: draft.date,
             time: draft.time,
         }, {
-            source: 'email',
             extraFields: { channel: 'email', gmailThreadId: threadId },
         });
+        const bookingId = created.bookingId || await bookingIdForReference(account.restaurantId, created.paymentId);
         return {
             status: 'booked',
             paymentId: created.paymentId,
-            reply: composeReply({ ...letter, draft, paymentId: created.paymentId, bookingId: created.bookingId }),
+            bookingId,
+            reply: composeReply({ ...letter, draft, paymentId: created.paymentId, bookingId }),
         };
     } catch (error) {
         logger.error(`Email booking failed: ${error.message}`);
@@ -330,9 +332,33 @@ export async function listThreads(restaurantId) {
     return snap.docs.map((doc) => doc.data()).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
+const RESERVATION_API_BASE = 'https://mybookiapis.booki.co.za/restaurants';
+
+async function bookingIdForReference(restaurantId, referenceId) {
+    if (!referenceId) return null;
+    try {
+        const response = await fetch(`${RESERVATION_API_BASE}/${restaurantId}/reservations/by-reference/${encodeURIComponent(referenceId)}`);
+        if (!response.ok) return null;
+        const data = await response.json();
+        return data?.booking_id ? String(data.booking_id) : null;
+    } catch (error) {
+        logger.error(`Booking id lookup failed: ${error.message}`);
+        return null;
+    }
+}
+
+function referenceInMessages(items) {
+    for (const row of items) {
+        const match = String(row.body || '').match(/^Reference:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*$/im);
+        if (match) return match[1];
+    }
+    return null;
+}
+
 export async function getThread(restaurantId, threadId) {
     const doc = await threads().doc(`${restaurantId}_${threadId}`).get();
     if (!doc.exists || doc.data().restaurantId !== String(restaurantId)) return null;
+    const data = doc.data();
     const snap = await messages().where('threadId', '==', threadId).limit(50).get();
     const seen = new Set();
     const items = snap.docs
@@ -345,5 +371,16 @@ export async function getThread(restaurantId, threadId) {
             seen.add(key);
             return true;
         });
-    return { ...doc.data(), messages: items };
+    let bookingId = data.draft?.bookingId || null;
+    if (!bookingId) {
+        bookingId = await bookingIdForReference(restaurantId, data.draft?.paymentId || referenceInMessages(items));
+        if (bookingId && data.draft) {
+            await doc.ref.update({ 'draft.bookingId': bookingId });
+        }
+    }
+    return {
+        ...data,
+        draft: data.draft ? { ...data.draft, bookingId: bookingId || data.draft.bookingId || null } : data.draft,
+        messages: items.map((row) => ({ ...row, body: replaceReferenceWithBookingId(row.body, bookingId) })),
+    };
 }

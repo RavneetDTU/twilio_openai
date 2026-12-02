@@ -55,6 +55,11 @@ export function guestNameFrom(fromHeader, body) {
     return signed?.[1] || 'Guest';
 }
 
+export function replaceReferenceWithBookingId(body, bookingId) {
+    if (!bookingId) return String(body || '');
+    return String(body || '').replace(/^Reference:\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*$/gim, `Booking ID: ${bookingId}`);
+}
+
 export function composeReply({ restaurantName, guestName, draft, missing = [], availability, paymentId, bookingId, today }) {
     const signOff = ['Kind regards,', restaurantName || 'Reservations'].join('\n');
     const greeting = `Dear ${firstName(guestName)},`;

@@ -45,6 +45,24 @@ function eventId() {
     return `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function sessionGreeting(existing) {
+    if (existing?.agent?.greeting) return existing.agent.greeting;
+    if (existing?.agent?.pinned && existing?.restaurantName) return welcomeMessage(existing.restaurantName);
+    return welcomeMessage();
+}
+
+function keepPinned(existing, state) {
+    if (!existing?.agent?.pinned) return state || {};
+    return {
+        ...(state || {}),
+        pinned: true,
+        restaurantId: existing.restaurantId,
+        restaurantName: existing.restaurantName || existing.agent.restaurantName,
+        greeting: existing.agent.greeting,
+        timezone: existing.agent.timezone || state?.timezone,
+    };
+}
+
 async function ownedConversation(sessionId, visitorKey) {
     const snap = await db.collection('widgetConversations').doc(sessionId).get();
     if (!snap.exists) return null;
@@ -71,9 +89,18 @@ router.post('/chat', async (req, res) => {
                 if (!tenant || tenant.isActive === false) return res.status(404).json({ error: 'Restaurant not found' });
                 restaurantId = String(tenant.restaurantId);
                 restaurantName = tenant.name || '';
-                agent = { restaurantId, restaurantName };
+                const flowGreeting = (Array.isArray(tenant.questionFlow) ? tenant.questionFlow : [])
+                    .find((item) => item?.title === 'Greeting' && item?.botMessage)?.botMessage;
+                const greeting = String(flowGreeting || welcomeMessage(restaurantName)).slice(0, 500);
+                agent = {
+                    restaurantId,
+                    restaurantName,
+                    timezone: tenant.settings?.timezone || 'Africa/Johannesburg',
+                    pinned: true,
+                    greeting,
+                };
             }
-            const welcome = welcomeMessage();
+            const welcome = agent.greeting || welcomeMessage();
             const saved = await store.saveConversation({
                 sessionId,
                 restaurantId,
@@ -98,18 +125,19 @@ router.post('/chat', async (req, res) => {
             sessionId,
         });
         const now = new Date().toISOString();
-        const restaurantId = turn.state.restaurantId || existing.restaurantId || 'public';
+        const kept = keepPinned(existing, turn.state);
+        const restaurantId = existing.agent?.pinned ? existing.restaurantId : (kept.restaurantId || existing.restaurantId || 'public');
         const saved = await store.saveConversation({
             sessionId,
             restaurantId,
             visitorKey,
             channel: 'chat',
             trusted: true,
-            restaurantName: turn.state.restaurantName || '',
+            restaurantName: existing.agent?.pinned ? (existing.restaurantName || '') : (kept.restaurantName || ''),
             guestName: turn.state.guestName || null,
             phone: turn.state.phone || turn.state.booking?.phone || null,
             booking: turn.state.booking || null,
-            agent: turn.state,
+            agent: kept,
             websiteDomain,
             appendEvents: [
                 { id: eventId(), at: now, from: 'visitor', text, kind: 'chat' },
@@ -136,13 +164,14 @@ router.get('/session', async (req, res) => {
         const existing = await ownedConversation(sessionId, visitorKey);
         if (!existing) return res.status(404).json({ error: 'Conversation not found' });
         const model = process.env.WIDGET_REALTIME_MODEL || 'gpt-realtime';
+        const pinned = Boolean(existing.agent?.pinned);
         const secret = await createRealtimeSecret({
             apiKey: process.env.OPENAI_API_KEY,
-            instructions: `${buildWidgetPrompt(existing.agent || {})}\n\nThe guest is speaking on a website call. Do not greet. A separate step speaks the greeting once. Use the tools for restaurants, availability and booking. Speak only English.`,
-            tools: realtimeTools(),
+            instructions: `${buildWidgetPrompt(existing.agent || {})}\n\nThe guest is speaking on a website call. Do not greet. A separate step speaks the greeting once. ${pinned ? 'The restaurant is already selected. Use the availability and booking tools only.' : 'Use the tools for restaurants, availability and booking.'} Speak only English.`,
+            tools: realtimeTools(pinned),
             model,
         });
-        return res.json({ ...secret, greeting: welcomeMessage() });
+        return res.json({ ...secret, greeting: sessionGreeting(existing) });
     } catch (error) {
         return clientError(res, error);
     }
@@ -169,7 +198,7 @@ router.post('/place', async (req, res) => {
         } catch (error) {
             logger.warn(`Widget location lookup failed: ${error.message}`);
         }
-        if (!area) return res.json({ area: null });
+        if (!area || existing.agent?.pinned) return res.json({ area: existing.agent?.pinned ? null : area || null });
         await store.saveConversation({
             sessionId,
             restaurantId: existing.restaurantId || 'public',
@@ -200,17 +229,18 @@ router.post('/tool', async (req, res) => {
             sessionId,
             heard,
         });
-        const restaurantId = outcome.state.restaurantId || existing.restaurantId || 'public';
+        const kept = keepPinned(existing, outcome.state);
+        const restaurantId = existing.agent?.pinned ? existing.restaurantId : (kept.restaurantId || existing.restaurantId || 'public');
         await store.saveConversation({
             sessionId,
             restaurantId,
             visitorKey,
             trusted: true,
-            restaurantName: outcome.state.restaurantName || existing.restaurantName || '',
-            guestName: outcome.state.guestName || null,
-            phone: outcome.state.phone || outcome.state.booking?.phone || null,
-            booking: outcome.state.booking || null,
-            agent: outcome.state,
+            restaurantName: existing.agent?.pinned ? (existing.restaurantName || '') : (kept.restaurantName || existing.restaurantName || ''),
+            guestName: kept.guestName || null,
+            phone: kept.phone || kept.booking?.phone || null,
+            booking: kept.booking || null,
+            agent: kept,
             appendEvents: outcome.confirmation ? [{
                 id: eventId(),
                 at: new Date().toISOString(),
@@ -231,7 +261,7 @@ router.post('/conversations', async (req, res) => {
         const visitorKey = cleanSessionId(req.body?.visitorKey);
         const existing = await ownedConversation(sessionId, visitorKey);
         if (!existing) return res.status(404).json({ error: 'Conversation not found' });
-        const welcome = welcomeMessage();
+        const welcome = sessionGreeting(existing);
         const greetingSaved = (existing.events || []).some((event) => event.from !== 'visitor' && event.text === welcome);
         const appendEvents = (Array.isArray(req.body?.appendEvents) ? req.body.appendEvents : [])
             .slice(0, 20)
@@ -247,15 +277,16 @@ router.post('/conversations', async (req, res) => {
         const heard = appendEvents.filter((event) => event?.from === 'visitor').map((event) => event.text);
         const captured = detailsFromGuestLines(saved.agent || {}, heard);
         if (captured.changed) {
+            const kept = keepPinned(existing, captured.state);
             await store.saveConversation({
                 sessionId,
-                restaurantId: captured.state.restaurantId || saved.restaurantId || 'public',
+                restaurantId: existing.agent?.pinned ? existing.restaurantId : (kept.restaurantId || saved.restaurantId || 'public'),
                 visitorKey,
                 trusted: true,
-                guestName: captured.state.guestName || null,
-                phone: captured.state.phone || null,
-                agent: captured.state,
-                restaurantName: captured.state.restaurantName || saved.restaurantName || '',
+                guestName: kept.guestName || null,
+                phone: kept.phone || null,
+                agent: kept,
+                restaurantName: existing.agent?.pinned ? (existing.restaurantName || '') : (kept.restaurantName || saved.restaurantName || ''),
             });
         }
         return res.json({ success: true, sessionId: saved.sessionId });
