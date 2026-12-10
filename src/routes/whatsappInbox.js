@@ -6,6 +6,8 @@ import { db } from '../config/firebase.js';
 import { getTenantById } from '../services/tenantService.js';
 import whatsappClient from '../services/whatsapp/whatsappClient.js';
 import { getWhatsAppConfig } from '../services/whatsapp/whatsappConfig.js';
+import { isWhatomateProvider } from '../services/whatsapp/whatomate/config.js';
+import { fetchWhatomateMedia } from '../services/whatsapp/whatomate/client.js';
 import {
     INBOX_BACKFILL,
     conversationDocId,
@@ -185,7 +187,7 @@ router.post('/:restaurantId/conversations/:conversationId/messages', async (req,
         const { phoneId } = getWhatsAppConfig();
         const result = await inboxContext.run(
             { waId: row.waId, restaurantId: ctx.restaurantId, phoneNumberId: phoneId, profileName: row.name },
-            () => client.sendText(row.waId, text),
+            () => client.sendText(row.waId, text, { restaurantId: ctx.restaurantId }),
         );
         if (!result?.ok) {
             res.status(502).json({ error: 'WhatsApp did not accept the message' });
@@ -211,6 +213,17 @@ router.get('/:restaurantId/media/:mediaId', async (req, res) => {
         const match = messages.find((row) => row.mediaId === req.params.mediaId);
         if (!match) {
             res.status(404).json({ error: 'Media not found' });
+            return;
+        }
+        if (isWhatomateProvider()) {
+            const file = await fetchWhatomateMedia(req.params.mediaId);
+            if (!file.ok) {
+                res.status(file.status === 503 ? 503 : 502).json({ error: 'WhatsApp media is unavailable' });
+                return;
+            }
+            res.set('Content-Type', file.contentType);
+            res.set('Cache-Control', 'private, max-age=300');
+            res.send(file.body);
             return;
         }
         const { token, graphVersion } = getWhatsAppConfig();

@@ -11,6 +11,8 @@
 
 import logger from '../../utils/logger.js';
 import { getWhatsAppConfig, WA_LIMITS } from './whatsappConfig.js';
+import { isWhatomateProvider } from './whatomate/config.js';
+import { createWhatomateTransport } from './whatomate/transport.js';
 
 const REQUEST_TIMEOUT_MS = 10000;
 
@@ -184,4 +186,22 @@ export function createWhatsAppClient({ fetchImpl = fetch, getConfig = getWhatsAp
     };
 }
 
-export default createWhatsAppClient();
+const metaTransport = createWhatsAppClient();
+let whatomateTransport;
+
+function activeTransport() {
+    if (!isWhatomateProvider()) return metaTransport;
+    if (!whatomateTransport) whatomateTransport = createWhatomateTransport();
+    return whatomateTransport;
+}
+
+const transport = {
+    sendText: (...args) => activeTransport().sendText(...args),
+    sendButtons: (...args) => activeTransport().sendButtons(...args),
+    sendList: (...args) => activeTransport().sendList(...args),
+    sendTemplate: (...args) => activeTransport().sendTemplate(...args),
+    sendTemplateMessage: (...args) => activeTransport().sendTemplateMessage(...args),
+    markRead: (...args) => activeTransport().markRead(...args),
+};
+
+export default transport;

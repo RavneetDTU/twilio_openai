@@ -500,7 +500,7 @@ export async function submitTemplate(store, meta, restaurantId, templateId) {
     if (!template || template.restaurantId !== restaurantId) throw new MarketingError(404, 'not_found', 'Template not found.');
     const check = validateTemplateDraft(template);
     if (!check.ok) throw new MarketingError(400, 'invalid_template', check.errors.join(' '));
-    const result = await meta.create(toMetaCreatePayload(template));
+    const result = await meta.create(toMetaCreatePayload(template), { restaurantId });
     if (!result.ok) throw new MarketingError(result.status || 502, result.code || 'meta_error', result.error || 'Meta rejected the template request.');
     const status = mapMetaTemplateStatus(result.status);
     const next = {
@@ -518,7 +518,7 @@ export async function submitTemplate(store, meta, restaurantId, templateId) {
 }
 
 export async function syncTemplates(store, meta, restaurantId) {
-    const result = await meta.list();
+    const result = await meta.list({ restaurantId });
     if (!result.ok) throw new MarketingError(result.status || 502, result.code || 'meta_error', result.error || 'Could not read templates from Meta.');
     const local = await store.list('templates', [{ field: 'restaurantId', op: '==', value: restaurantId }]);
     const byMeta = new Map(local.filter((item) => item.metaId).map((item) => [String(item.metaId), item]));
@@ -560,7 +560,7 @@ export async function deleteTemplate(store, meta, restaurantId, templateId) {
         throw new MarketingError(409, 'in_use', 'This template is used by a campaign that is still sending.');
     }
     if (template.metaName && template.status !== 'draft') {
-        const removed = await meta.remove(template.metaName);
+        const removed = await meta.remove(template.metaName, { restaurantId });
         if (!removed.ok && removed.code !== 'NOT_CONFIGURED') {
             throw new MarketingError(removed.status || 502, 'meta_error', removed.error || 'Meta did not delete the template.');
         }
@@ -1108,7 +1108,7 @@ export async function sendHumanMessage(store, sender, restaurantId, conversation
     const body = String(text || '').trim();
     if (!body) throw new MarketingError(400, 'empty', 'Message text is required.');
     const contact = await store.get('contacts', conversation.contactId);
-    const result = await sender.sendText(contact.phoneE164, body);
+    const result = await sender.sendText(contact.phoneE164, body, { restaurantId });
     if (!result?.ok) throw new MarketingError(502, 'send_failed', result?.error || 'WhatsApp did not accept the message.');
     const stamp = nowIso();
     const id = result.messageId || randomUUID();

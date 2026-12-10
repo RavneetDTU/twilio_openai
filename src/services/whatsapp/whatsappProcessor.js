@@ -12,6 +12,7 @@
 
 import logger from '../../utils/logger.js';
 import { DEFAULT_TIMEZONE } from './whatsappConfig.js';
+import { isWhatomateProvider } from './whatomate/config.js';
 import { handleAiMessage } from './whatsappAiAgent.js';
 import { handleMessage } from './whatsappHandlers.js';
 import { inboxContext, inboundBody, inboundMediaId } from './whatsappInbox.js';
@@ -234,7 +235,7 @@ export async function processWhatsAppWebhook(body, deps) {
                 }));
             }
 
-            if (phoneId && value.metadata?.phone_number_id && value.metadata.phone_number_id !== phoneId) {
+            if (!isWhatomateProvider() && phoneId && value.metadata?.phone_number_id && value.metadata.phone_number_id !== phoneId) {
                 logger.warn(`⚠️ [WhatsApp] Message for phone_number_id ${value.metadata.phone_number_id} ignored (WA_PHONE_ID is ${phoneId})`);
                 continue;
             }

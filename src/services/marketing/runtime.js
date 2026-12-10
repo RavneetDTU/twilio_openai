@@ -8,7 +8,7 @@ import { db } from '../../config/firebase.js';
 import { getTenantById } from '../tenantService.js';
 import whatsappClient from '../whatsapp/whatsappClient.js';
 import { progressCampaign, recoverStuckRecipients } from './engine.js';
-import { createMetaTemplateClient } from './metaClient.js';
+import { createTemplateProvider } from '../whatsapp/whatomate/templates.js';
 import { createFirestoreMarketingStore } from './store.js';
 
 const ACTIVE = ['queued', 'running', 'scheduled'];
@@ -50,7 +50,7 @@ export function getMarketingRuntime() {
         };
         runtime = {
             store: createFirestoreMarketingStore(db),
-            meta: createMetaTemplateClient(),
+            meta: createTemplateProvider(),
             pace,
             timer: null,
             ticking: false,
@@ -132,7 +132,10 @@ export async function marketingTick(runtimeArg = getMarketingRuntime(), now = ne
             const tenant = await loadTenant(campaign.restaurantId).catch(() => null);
             const result = await progressCampaign({
                 store: active.store,
-                sender: (payload) => whatsappClient.sendTemplateMessage(payload.to, payload),
+                sender: (payload) => whatsappClient.sendTemplateMessage(payload.to, {
+                    ...payload,
+                    restaurantId: campaign.restaurantId,
+                }),
                 now,
                 campaign,
                 limits: active.pace,

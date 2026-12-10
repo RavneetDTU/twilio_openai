@@ -29,6 +29,8 @@ import {
 } from '../services/whatsapp/whatsappRestaurantDirectory.js';
 import { createFirestoreSessionStore } from '../services/whatsapp/whatsappSessionStore.js';
 import { safeCompare, verifyWhatsAppSignature } from '../services/whatsapp/whatsappSignature.js';
+import { isWhatomateProvider } from '../services/whatsapp/whatomate/config.js';
+import { isWhatsAppCallingEnabled } from '../services/whatsapp/calling/whatsappCallConfig.js';
 import { createMarketingBridge } from '../services/marketing/bridge.js';
 
 const router = express.Router();
@@ -41,6 +43,9 @@ async function loadRestaurant(id) {
 }
 
 let deps = null;
+export function getWhatsAppDeps() {
+    return getDeps();
+}
 function getDeps() {
     if (!deps) {
         const inboxStore = createFirestoreInboxStore(db);
@@ -111,9 +116,17 @@ router.post('/', (req, res) => {
     }
 
     res.sendStatus(200);
-
     const body = req.body;
     setImmediate(() => {
+        if (isWhatsAppCallingEnabled()) {
+            import('../services/whatsapp/calling/whatsappCallService.js')
+                .then((calling) => calling.handleWhatsAppCallWebhook(body))
+                .catch((error) => logger.error(`❌ [WhatsApp Call] Webhook processing failed: ${error.stack || error.message}`));
+        }
+        if (isWhatomateProvider()) {
+            logger.info('ℹ️ [WhatsApp] Meta webhook acknowledged and not processed (WHATSAPP_PROVIDER=whatomate)');
+            return;
+        }
         processWhatsAppWebhook(body, getDeps())
             .catch((error) => logger.error(`❌ [WhatsApp] Webhook processing failed: ${error.stack || error.message}`));
     });
