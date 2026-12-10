@@ -449,10 +449,10 @@ export function wrapWhatsAppClient(client, getRecorder) {
 
     return {
         ...client,
-        sendText: (to, body) => recorded('text', to, body, 'text', () => client.sendText(to, body)),
-        sendButtons: (to, body, buttons) => recorded('buttons', to, body, 'interactive', () => client.sendButtons(to, body, buttons)),
-        sendList: (to, body, buttonText, rows, sectionTitle) => recorded('list', to, body, 'interactive', () => client.sendList(to, body, buttonText, rows, sectionTitle)),
-        sendTemplate: (to, name, params, languageCode) => recorded('template', to, name, 'template', () => client.sendTemplate(to, name, params, languageCode)),
+        sendText: (to, body, options) => recorded('text', to, body, 'text', () => client.sendText(to, body, options)),
+        sendButtons: (to, body, buttons, options) => recorded('buttons', to, body, 'interactive', () => client.sendButtons(to, body, buttons, options)),
+        sendList: (to, body, buttonText, rows, sectionTitle, options) => recorded('list', to, body, 'interactive', () => client.sendList(to, body, buttonText, rows, sectionTitle, options)),
+        sendTemplate: (to, name, params, languageCode, options) => recorded('template', to, name, 'template', () => client.sendTemplate(to, name, params, languageCode, options)),
         sendTemplateMessage: (to, payload) => recorded('template', to, payload?.name, 'template', () => client.sendTemplateMessage(to, payload)),
         markRead: (...args) => client.markRead(...args),
     };

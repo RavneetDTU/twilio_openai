@@ -99,7 +99,7 @@ export const createCallLog = async ({ callSid, from, to }) => {
  * @param {Object|null} bookingData 
  * @returns {'complete'|'failed'}
  */
-const classifyBooking = (bookingData) => {
+export const classifyBooking = (bookingData) => {
     if (!bookingData) return 'failed';
 
     const hasName = bookingData.name && bookingData.name.trim() !== '';
@@ -118,7 +118,7 @@ const classifyBooking = (bookingData) => {
  * @param {Object} bookingData 
  * @param {string} transcriptText 
  */
-const sendReservationToApi = async (restaurantId, paymentId, bookingData, transcriptText) => {
+export const sendReservationToApi = async (restaurantId, paymentId, bookingData, transcriptText, source = 'phone') => {
     const url = `${RESERVATION_API_BASE}/${restaurantId}/reservations`;
 
     let sittingId = null;
@@ -148,7 +148,7 @@ const sendReservationToApi = async (restaurantId, paymentId, bookingData, transc
         allergies: bookingData.allergy || null,
         notes: bookingData.notes || null,
         transcription: transcriptText || null,
-        source: 'phone',
+        source: source || 'phone',
         ...(sittingId != null ? { sitting_id: sittingId } : {})
     };
 
@@ -184,7 +184,7 @@ const sendReservationToApi = async (restaurantId, paymentId, bookingData, transc
  * @param {string} restaurantId
  * @param {Object|null} messageData - { name, phoneNo, message }
  */
-const sendManagerMessageToApi = async (restaurantId, messageData) => {
+export const sendManagerMessageToApi = async (restaurantId, messageData) => {
     const url = `${RESERVATION_API_BASE}/${restaurantId}/other-messages`;
 
     const now = new Date();
@@ -232,7 +232,7 @@ const sendManagerMessageToApi = async (restaurantId, messageData) => {
  * @param {Object|null} bookingData 
  * @param {string} transcriptText 
  */
-const sendFailedBookingToApi = async (restaurantId, bookingData, transcriptText) => {
+export const sendFailedBookingToApi = async (restaurantId, bookingData, transcriptText) => {
     const url = `${RESERVATION_API_BASE}/${restaurantId}/failed-bookings`;
 
     // Get current date/time in Africa/Johannesburg timezone for call_date and call_time

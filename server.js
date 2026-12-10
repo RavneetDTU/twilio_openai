@@ -23,6 +23,7 @@ import smsRoutes from './src/routes/sms.js';
 import verifyRoutes from './src/routes/verify.js';
 import internalRoutes from './src/routes/internal.js';
 import whatsappWebhookRoutes from './src/routes/whatsappWebhook.js';
+import whatomateWebhookRoutes from './src/routes/whatomateWebhook.js';
 import marketingRoutes from './src/routes/marketing.js';
 import whatsappInboxRoutes from './src/routes/whatsappInbox.js';
 import widgetRoutes from './src/routes/widget.js';
@@ -72,6 +73,7 @@ app.use('/webhooks/openai', express.json({
 if (process.env.WHATSAPP_ENABLED === 'true') {
     app.use('/webhook', express.json({ limit: '2mb', verify: (req, res, buf) => { req.rawBody = buf; } }), whatsappWebhookRoutes);
 }
+app.use('/webhooks/whatomate', express.json({ limit: '2mb', verify: (req, res, buf) => { req.rawBody = buf; } }), whatomateWebhookRoutes);
 
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use(bodyParser.json());

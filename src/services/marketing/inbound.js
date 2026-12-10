@@ -147,7 +147,10 @@ export async function applyTemplateUpdate(store, value) {
     const metaId = value?.message_template_id ? String(value.message_template_id) : '';
     const name = value?.message_template_name || '';
     const templates = await store.list('templates', []);
-    const template = templates.find((item) => (metaId && item.metaId === metaId) || (name && item.name === name));
+    const template = templates.find((item) => {
+        if (value.restaurantId && item.restaurantId !== value.restaurantId) return false;
+        return (metaId && item.metaId === metaId) || (name && item.name === name);
+    });
     if (!template) return { applied: false };
     const status = mapMetaTemplateStatus(value.event || value.status);
     await store.put('templates', template.id, {
