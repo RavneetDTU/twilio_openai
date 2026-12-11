@@ -664,7 +664,7 @@ export async function handleWidgetTurn({ apiKey, state, events, text, sessionId 
         for (const call of calls) {
             let args = {};
             try { args = JSON.parse(call.function?.arguments || '{}'); } catch { args = {}; }
-            const outcome = await runTool(call.function?.name, args, nextState, [...visitorLines(events), text], sessionId);
+            const outcome = await runTool(call.function?.name, args, nextState, [...visitorLines(events), text], sessionId, 'widget_chat');
             nextState = outcome.state;
             if (outcome.confirmation) confirmation = outcome.confirmation;
             if (outcome.sayExactly) sayExactly = outcome.sayExactly;

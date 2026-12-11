@@ -129,7 +129,42 @@ router.post('/', (req, res) => {
         }
         processWhatsAppWebhook(body, getDeps())
             .catch((error) => logger.error(`❌ [WhatsApp] Webhook processing failed: ${error.stack || error.message}`));
+        if (shouldForwardToWhatomate(body)) {
+            forwardToWhatomate(req.rawBody, req.get('x-hub-signature-256'))
+                .catch((error) => logger.error(`❌ [WhatsApp] Whatomate forward failed: ${error.message}`));
+        }
     });
 });
+
+// Healthiclick (and any other number on this Meta app) is not this bot's
+// WA_PHONE_ID. Meta still posts those messages and calls here, and they were
+// dropped. Forward the original signed body to the test Whatomate.
+function shouldForwardToWhatomate(body) {
+    const { phoneId } = getWhatsAppConfig();
+    for (const entry of body?.entry || []) {
+        for (const change of entry.changes || []) {
+            const id = change?.value?.metadata?.phone_number_id;
+            if (id && id !== phoneId) return true;
+        }
+    }
+    return false;
+}
+
+async function forwardToWhatomate(rawBody, signature) {
+    const url = process.env.WHATOMATE_WEBHOOK_URL || 'http://127.0.0.1:5071/api/webhook';
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(signature ? { 'X-Hub-Signature-256': signature } : {}),
+        },
+        body: rawBody,
+    });
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`${response.status} ${text.slice(0, 200)}`);
+    }
+    logger.info(`↪️ [WhatsApp] Forwarded webhook to Whatomate (${url})`);
+}
 
 export default router;
